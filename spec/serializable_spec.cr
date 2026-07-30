@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "socket"
 
 private class TestBasic
   include Binarizator::Serializable
@@ -730,6 +731,71 @@ describe Binarizator::Serializable do
       # packed: 1 tag + length(2) + count(1) + 100*8 = 804 bytes
       # repeated: 100 tags + 100*8 = 900 bytes
       bytes.size.should be < 850
+    end
+  end
+
+  describe "IO types" do
+    it "round-trips via IO::Memory" do
+      p = TestBasic.new("Alice", 30)
+      io = IO::Memory.new
+      p.to_bin(io)
+      io.rewind
+      restored = TestBasic.from_bin(io)
+      restored.name.should eq("Alice")
+      restored.age.should eq(30)
+    end
+
+    it "round-trips via File" do
+      path = "/tmp/binarizator_file_#{Process.pid}_#{rand(1000)}.bin"
+      begin
+        obj = TestBasic.new("Bob", 25)
+        File.open(path, "wb") { |f| obj.to_bin(f) }
+        restored = File.open(path, "rb") { |f| TestBasic.from_bin(f) }
+        restored.name.should eq("Bob")
+        restored.age.should eq(25)
+      ensure
+        File.delete(path) if File.exists?(path)
+      end
+    end
+
+    it "round-trips via UNIXSocket" do
+      a, b = UNIXSocket.pair
+      spawn do
+        obj = TestBasic.new("Charlie", 35)
+        obj.to_bin(a)
+        a.close
+      end
+      restored = TestBasic.from_bin(b)
+      b.close
+      restored.name.should eq("Charlie")
+      restored.age.should eq(35)
+    end
+
+    it "large hash via File" do
+      path = "/tmp/binarizator_hash_#{Process.pid}.bin"
+      begin
+        obj = TestHashSimple.new({"a" => 1, "b" => 2})
+        File.open(path, "wb") { |f| obj.to_bin(f) }
+        restored = File.open(path, "rb") { |f| TestHashSimple.from_bin(f) }
+        restored.map.should eq({"a" => 1, "b" => 2})
+      ensure
+        File.delete(path) if File.exists?(path)
+      end
+    end
+
+    it "nested object via UNIXSocket" do
+      a, b = UNIXSocket.pair
+      spawn do
+        inner = TestBasic.new("Inner", 99)
+        obj = TestNested.new(inner, "extra")
+        obj.to_bin(a)
+        a.close
+      end
+      restored = TestNested.from_bin(b)
+      b.close
+      restored.basic.name.should eq("Inner")
+      restored.basic.age.should eq(99)
+      restored.extra.should eq("extra")
     end
   end
 end

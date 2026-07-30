@@ -74,23 +74,21 @@ module Binarizator
                   case __disc
                   {% for t, idx in non_nil %}
                   when {{idx}}_u8
-                    {% if t == Int32 %}@{{name}} = Binarizator.decode_signed_varint(__inner).to_i32
+                    {% if t == Int32 %}@{{name}} = Binarizator.decode_signed_varint(__inner).to_i32!
                     {% elsif t == Int64 %}@{{name}} = Binarizator.decode_signed_varint(__inner)
-                    {% elsif t == Int16 %}@{{name}} = Binarizator.decode_signed_varint(__inner).to_i16
-                    {% elsif t == Int8 %}@{{name}} = Binarizator.decode_signed_varint(__inner).to_i8
-                    {% elsif t == UInt32 %}@{{name}} = Binarizator.decode_varint(__inner).to_u32
+                    {% elsif t == Int16 %}@{{name}} = Binarizator.decode_signed_varint(__inner).to_i16!
+                    {% elsif t == Int8 %}@{{name}} = Binarizator.decode_signed_varint(__inner).to_i8!
+                    {% elsif t == UInt32 %}@{{name}} = Binarizator.decode_varint(__inner).to_u32!
                     {% elsif t == UInt64 %}@{{name}} = Binarizator.decode_varint(__inner)
-                    {% elsif t == UInt16 %}@{{name}} = Binarizator.decode_varint(__inner).to_u16
-                    {% elsif t == UInt8 %}@{{name}} = Binarizator.decode_varint(__inner).to_u8
+                    {% elsif t == UInt16 %}@{{name}} = Binarizator.decode_varint(__inner).to_u16!
+                    {% elsif t == UInt8 %}@{{name}} = Binarizator.decode_varint(__inner).to_u8!
                     {% elsif t == Float32 %}@{{name}} = __inner.read_bytes(Float32, IO::ByteFormat::LittleEndian)
                     {% elsif t == Float64 %}@{{name}} = __inner.read_bytes(Float64, IO::ByteFormat::LittleEndian)
                     {% elsif t == Bool %}@{{name}} = Binarizator.decode_varint(__inner) != 0
                     {% elsif t == String %}
                       begin
                         __len2 = Binarizator.decode_varint(__inner)
-                        __slice2 = Bytes.new(__len2)
-                        __inner.read_fully(__slice2)
-                        @{{name}} = String.new(__slice2)
+                    @{{name}} = String.new(__len2) { |buf| __inner.read_fully(Slice.new(buf, __len2)); {__len2, __len2} }
                       end
                     {% elsif t == Bytes || t == Slice(UInt8) %}
                       begin
@@ -100,7 +98,7 @@ module Binarizator
                         @{{name}} = __slice2
                       end
                     {% elsif t == Time || t < Time %}@{{name}} = Time.unix_ns(Binarizator.decode_signed_varint(__inner))
-                    {% elsif t < Enum %}@{{name}} = {{t}}.new(Binarizator.decode_varint(__inner).to_u8)
+                    {% elsif t < Enum %}@{{name}} = {{t}}.new(Binarizator.decode_varint(__inner).to_u8!)
                     {% elsif t < Binarizator::Serializable %}
                       begin
                         __len2 = Binarizator.decode_varint(__inner)
@@ -116,23 +114,21 @@ module Binarizator
                   end
                 {% else %}
                   {% t = non_nil[0] %}
-                  {% if t == Int32 %}@{{name}} = Binarizator.decode_signed_varint(io).to_i32
+                  {% if t == Int32 %}@{{name}} = Binarizator.decode_signed_varint(io).to_i32!
                   {% elsif t == Int64 %}@{{name}} = Binarizator.decode_signed_varint(io)
-                  {% elsif t == Int16 %}@{{name}} = Binarizator.decode_signed_varint(io).to_i16
-                  {% elsif t == Int8 %}@{{name}} = Binarizator.decode_signed_varint(io).to_i8
-                  {% elsif t == UInt32 %}@{{name}} = Binarizator.decode_varint(io).to_u32
+                  {% elsif t == Int16 %}@{{name}} = Binarizator.decode_signed_varint(io).to_i16!
+                  {% elsif t == Int8 %}@{{name}} = Binarizator.decode_signed_varint(io).to_i8!
+                  {% elsif t == UInt32 %}@{{name}} = Binarizator.decode_varint(io).to_u32!
                   {% elsif t == UInt64 %}@{{name}} = Binarizator.decode_varint(io)
-                  {% elsif t == UInt16 %}@{{name}} = Binarizator.decode_varint(io).to_u16
-                  {% elsif t == UInt8 %}@{{name}} = Binarizator.decode_varint(io).to_u8
+                  {% elsif t == UInt16 %}@{{name}} = Binarizator.decode_varint(io).to_u16!
+                  {% elsif t == UInt8 %}@{{name}} = Binarizator.decode_varint(io).to_u8!
                   {% elsif t == Float32 %}@{{name}} = io.read_bytes(Float32, IO::ByteFormat::LittleEndian)
                   {% elsif t == Float64 %}@{{name}} = io.read_bytes(Float64, IO::ByteFormat::LittleEndian)
                   {% elsif t == Bool %}@{{name}} = Binarizator.decode_varint(io) != 0
                   {% elsif t == String %}
                     begin
                       __len2 = Binarizator.decode_varint(io)
-                      __slice2 = Bytes.new(__len2)
-                      io.read_fully(__slice2)
-                      @{{name}} = String.new(__slice2)
+                  @{{name}} = String.new(__len2) { |buf| io.read_fully(Slice.new(buf, __len2)); {__len2, __len2} }
                     end
                   {% elsif t == Bytes || t == Slice(UInt8) %}
                     begin
@@ -142,7 +138,7 @@ module Binarizator
                       @{{name}} = __slice2
                     end
                   {% elsif t == Time || t < Time %}@{{name}} = Time.unix_ns(Binarizator.decode_signed_varint(io))
-                  {% elsif t < Enum %}@{{name}} = {{t}}.new(Binarizator.decode_varint(io).to_u8)
+                  {% elsif t < Enum %}@{{name}} = {{t}}.new(Binarizator.decode_varint(io).to_u8!)
                   {% elsif t < Binarizator::Serializable %}
                     begin
                       __len2 = Binarizator.decode_varint(io)
@@ -215,23 +211,21 @@ module Binarizator
                   @{{name}} = Binarizator.read_inner(__inner2, {{ivar_type}})
                 {% end %}
               {% else %}
-                {% if ivar_type == Int32 %}@{{name}} = Binarizator.decode_signed_varint(io).to_i32
+                {% if ivar_type == Int32 %}@{{name}} = Binarizator.decode_signed_varint(io).to_i32!
                 {% elsif ivar_type == Int64 %}@{{name}} = Binarizator.decode_signed_varint(io)
-                {% elsif ivar_type == Int16 %}@{{name}} = Binarizator.decode_signed_varint(io).to_i16
-                {% elsif ivar_type == Int8 %}@{{name}} = Binarizator.decode_signed_varint(io).to_i8
-                {% elsif ivar_type == UInt32 %}@{{name}} = Binarizator.decode_varint(io).to_u32
+                {% elsif ivar_type == Int16 %}@{{name}} = Binarizator.decode_signed_varint(io).to_i16!
+                {% elsif ivar_type == Int8 %}@{{name}} = Binarizator.decode_signed_varint(io).to_i8!
+                {% elsif ivar_type == UInt32 %}@{{name}} = Binarizator.decode_varint(io).to_u32!
                 {% elsif ivar_type == UInt64 %}@{{name}} = Binarizator.decode_varint(io)
-                {% elsif ivar_type == UInt16 %}@{{name}} = Binarizator.decode_varint(io).to_u16
-                {% elsif ivar_type == UInt8 %}@{{name}} = Binarizator.decode_varint(io).to_u8
+                {% elsif ivar_type == UInt16 %}@{{name}} = Binarizator.decode_varint(io).to_u16!
+                {% elsif ivar_type == UInt8 %}@{{name}} = Binarizator.decode_varint(io).to_u8!
                 {% elsif ivar_type == Float32 %}@{{name}} = io.read_bytes(Float32, IO::ByteFormat::LittleEndian)
                 {% elsif ivar_type == Float64 %}@{{name}} = io.read_bytes(Float64, IO::ByteFormat::LittleEndian)
                 {% elsif ivar_type == Bool %}@{{name}} = Binarizator.decode_varint(io) != 0
                 {% elsif ivar_type == String %}
                   begin
                     __len2 = Binarizator.decode_varint(io)
-                    __slice2 = Bytes.new(__len2)
-                    io.read_fully(__slice2)
-                    @{{name}} = String.new(__slice2)
+                  @{{name}} = String.new(__len2) { |buf| io.read_fully(Slice.new(buf, __len2)); {__len2, __len2} }
                   end
                 {% elsif ivar_type == Bytes || ivar_type == Slice(UInt8) %}
                   begin
@@ -241,7 +235,7 @@ module Binarizator
                     @{{name}} = __slice2
                   end
                 {% elsif ivar_type == Time || ivar_type < Time %}@{{name}} = Time.unix_ns(Binarizator.decode_signed_varint(io))
-                {% elsif ivar_type < Enum %}@{{name}} = {{ivar_type}}.new(Binarizator.decode_varint(io).to_u8)
+                {% elsif ivar_type < Enum %}@{{name}} = {{ivar_type}}.new(Binarizator.decode_varint(io).to_u8!)
                 {% elsif ivar_type < Binarizator::Serializable %}
                   begin
                     __len2 = Binarizator.decode_varint(io)
@@ -298,11 +292,11 @@ module Binarizator
                     {% end %}
                   )
                   {% if non_nil[0] == Int32 || non_nil[0] == Int8 || non_nil[0] == Int16 %}
-                    Binarizator.encode_signed_varint(io, __v.to_i64)
+                    Binarizator.encode_signed_varint(io, __v.to_i64!)
                   {% elsif non_nil[0] == Int64 %}
                     Binarizator.encode_signed_varint(io, __v)
                   {% elsif non_nil[0] == UInt32 || non_nil[0] == UInt8 || non_nil[0] == UInt16 %}
-                    Binarizator.encode_varint(io, __v.to_u64)
+                    Binarizator.encode_varint(io, __v.to_u64!)
                   {% elsif non_nil[0] == UInt64 %}
                     Binarizator.encode_varint(io, __v)
                   {% elsif non_nil[0] == Float32 %}
@@ -312,20 +306,20 @@ module Binarizator
                   {% elsif non_nil[0] == Bool %}
                     Binarizator.encode_varint(io, __v ? 1_u64 : 0_u64)
                   {% elsif non_nil[0] == String %}
-                    Binarizator.encode_varint(io, __v.bytesize.to_u64)
+                    Binarizator.encode_varint(io, __v.bytesize.to_u64!)
                     io.write(__v.to_slice)
                   {% elsif non_nil[0] == Bytes || non_nil[0] == Slice(UInt8) %}
-                    Binarizator.encode_varint(io, __v.size.to_u64)
+                    Binarizator.encode_varint(io, __v.size.to_u64!)
                     io.write(__v)
                   {% elsif non_nil[0] < Time %}
-                    Binarizator.encode_signed_varint(io, __v.to_unix_ns.to_i64)
+                    Binarizator.encode_signed_varint(io, __v.to_unix_ns.to_i64!)
                   {% elsif non_nil[0] < Enum %}
-                    Binarizator.encode_varint(io, __v.value.to_u64)
+                    Binarizator.encode_varint(io, __v.value.to_u64!)
                   {% elsif non_nil[0] < Binarizator::Serializable %}
                     begin
                       __buf = IO::Memory.new
                       __v.to_bin(__buf)
-                      Binarizator.encode_varint(io, __buf.size.to_u64)
+                      Binarizator.encode_varint(io, __buf.size.to_u64!)
                       io.write(__buf.to_slice)
                     end
                   {% else %}
@@ -338,11 +332,11 @@ module Binarizator
                 if (__v = @{{name}}).is_a?({{t}})
                   __buf.write_byte({{idx}}_u8)
                   {% if t == Int32 || t == Int8 || t == Int16 %}
-                    Binarizator.encode_signed_varint(__buf, __v.to_i64)
+                    Binarizator.encode_signed_varint(__buf, __v.to_i64!)
                   {% elsif t == Int64 %}
                     Binarizator.encode_signed_varint(__buf, __v)
                   {% elsif t == UInt32 || t == UInt8 || t == UInt16 %}
-                    Binarizator.encode_varint(__buf, __v.to_u64)
+                    Binarizator.encode_varint(__buf, __v.to_u64!)
                   {% elsif t == UInt64 %}
                     Binarizator.encode_varint(__buf, __v)
                   {% elsif t == Float32 %}
@@ -352,20 +346,20 @@ module Binarizator
                   {% elsif t == Bool %}
                     Binarizator.encode_varint(__buf, __v ? 1_u64 : 0_u64)
                   {% elsif t == String %}
-                    Binarizator.encode_varint(__buf, __v.bytesize.to_u64)
+                    Binarizator.encode_varint(__buf, __v.bytesize.to_u64!)
                     __buf.write(__v.to_slice)
                   {% elsif t == Bytes || t == Slice(UInt8) %}
-                    Binarizator.encode_varint(__buf, __v.size.to_u64)
+                    Binarizator.encode_varint(__buf, __v.size.to_u64!)
                     __buf.write(__v)
                   {% elsif t == Time || t < Time %}
-                    Binarizator.encode_signed_varint(__buf, __v.to_unix_ns.to_i64)
+                    Binarizator.encode_signed_varint(__buf, __v.to_unix_ns.to_i64!)
                   {% elsif t < Enum %}
-                    Binarizator.encode_varint(__buf, __v.value.to_u64)
+                    Binarizator.encode_varint(__buf, __v.value.to_u64!)
                   {% elsif t < Binarizator::Serializable %}
                     begin
                       __buf2 = IO::Memory.new
                       __v.to_bin(__buf2)
-                      Binarizator.encode_varint(__buf, __buf2.size.to_u64)
+                      Binarizator.encode_varint(__buf, __buf2.size.to_u64!)
                       __buf.write(__buf2.to_slice)
                     end
                   {% else %}
@@ -375,7 +369,7 @@ module Binarizator
                 {% end %}
                 if __buf.size > 0
                   Binarizator.write_tag(io, {{value[:id]}}, Binarizator::WireType::LengthDelimited)
-                  Binarizator.encode_varint(io, __buf.size.to_u64)
+                  Binarizator.encode_varint(io, __buf.size.to_u64!)
                   io.write(__buf.to_slice)
                 end
               {% end %}
@@ -426,7 +420,7 @@ module Binarizator
                 {% end %}
               end
               Binarizator.write_tag(io, {{value[:id]}}, Binarizator::WireType::LengthDelimited)
-              Binarizator.encode_varint(io, __buf.size.to_u64)
+              Binarizator.encode_varint(io, __buf.size.to_u64!)
               io.write(__buf.to_slice)
             {% elsif ivar_type.type_vars.size > 0 && ivar_type.name.split("(")[0] == "Array" %}
               {% inner = ivar_type.type_vars[0] %}
@@ -451,13 +445,13 @@ module Binarizator
                   {% end %}
                 end
                 Binarizator.write_tag(io, {{value[:id]}}, Binarizator::WireType::LengthDelimited)
-                Binarizator.encode_varint(io, __buf.size.to_u64)
+                Binarizator.encode_varint(io, __buf.size.to_u64!)
                 io.write(__buf.to_slice)
               {% else %}
                 __buf = IO::Memory.new
                 Binarizator.write_inner(__buf, @{{name}})
                 Binarizator.write_tag(io, {{value[:id]}}, Binarizator::WireType::LengthDelimited)
-                Binarizator.encode_varint(io, __buf.size.to_u64)
+                Binarizator.encode_varint(io, __buf.size.to_u64!)
                 io.write(__buf.to_slice)
               {% end %}
             {% else %}
@@ -473,11 +467,11 @@ module Binarizator
                 {% end %}
               )
               {% if ivar_type == Int32 || ivar_type == Int8 || ivar_type == Int16 %}
-                Binarizator.encode_signed_varint(io, @{{name}}.to_i64)
+                Binarizator.encode_signed_varint(io, @{{name}}.to_i64!)
               {% elsif ivar_type == Int64 %}
                 Binarizator.encode_signed_varint(io, @{{name}})
               {% elsif ivar_type == UInt32 || ivar_type == UInt8 || ivar_type == UInt16 %}
-                Binarizator.encode_varint(io, @{{name}}.to_u64)
+                Binarizator.encode_varint(io, @{{name}}.to_u64!)
               {% elsif ivar_type == UInt64 %}
                 Binarizator.encode_varint(io, @{{name}})
               {% elsif ivar_type == Float32 %}
@@ -487,20 +481,20 @@ module Binarizator
               {% elsif ivar_type == Bool %}
                 Binarizator.encode_varint(io, @{{name}} ? 1_u64 : 0_u64)
               {% elsif ivar_type == String %}
-                Binarizator.encode_varint(io, @{{name}}.bytesize.to_u64)
+                Binarizator.encode_varint(io, @{{name}}.bytesize.to_u64!)
                 io.write(@{{name}}.to_slice)
               {% elsif ivar_type == Bytes || ivar_type == Slice(UInt8) %}
-                Binarizator.encode_varint(io, @{{name}}.size.to_u64)
+                Binarizator.encode_varint(io, @{{name}}.size.to_u64!)
                 io.write(@{{name}})
               {% elsif ivar_type == Time || ivar_type < Time %}
-                Binarizator.encode_signed_varint(io, @{{name}}.to_unix_ns.to_i64)
+                Binarizator.encode_signed_varint(io, @{{name}}.to_unix_ns.to_i64!)
               {% elsif ivar_type < Enum %}
-                Binarizator.encode_varint(io, @{{name}}.value.to_u64)
+                Binarizator.encode_varint(io, @{{name}}.value.to_u64!)
               {% elsif ivar_type < Binarizator::Serializable %}
                 begin
                   __buf = IO::Memory.new
                   @{{name}}.to_bin(__buf)
-                  Binarizator.encode_varint(io, __buf.size.to_u64)
+                  Binarizator.encode_varint(io, __buf.size.to_u64!)
                   io.write(__buf.to_slice)
                 end
               {% else %}
