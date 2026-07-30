@@ -506,6 +506,134 @@ module Binarizator
         {% end %}
       end
 
+      def __bin_compute_serialized_size : Int32
+        {% verbatim do %}
+          {% begin %}
+          {% fields = {} of Nil => Nil %}
+          {% next_id = 1 %}
+          {% for ivar in @type.instance_vars %}
+            {% ann = ivar.annotation(Binarizator::Field) %}
+            {% ign = (ann && ann[:ignore]) || ivar.annotation(Binarizator::Ignore) %}
+            {% unless ign %}
+              {% id = ann && ann[:id] %}
+              {% unless id %}
+                {% id = next_id %}
+              {% end %}
+              {% next_id = id + 1 %}
+              {% fields[ivar.id] = {id: id, type: ivar.type} %}
+            {% end %}
+          {% end %}
+
+          sz = 0
+          {% for name, value in fields %}
+            {% ivar_type = value[:type] %}
+            {% if ivar_type.union? %}
+              {% non_nil_u = [] of Nil %}{% for t in ivar_type.union_types %}{% unless t == Nil %}{% non_nil_u << t %}{% end %}{% end %}
+              if (__v = @{{name}}).nil?
+              else
+                sz += Binarizator.compute_tag_size({{value[:id]}},
+                  {% if non_nil_u[0] == Int32 || non_nil_u[0] == Int64 || non_nil_u[0] == Int8 || non_nil_u[0] == Int16 || non_nil_u[0] == UInt32 || non_nil_u[0] == UInt64 || non_nil_u[0] == UInt8 || non_nil_u[0] == UInt16 || non_nil_u[0] == Bool || non_nil_u[0] == Time || non_nil_u[0] < Enum %}
+                    Binarizator::WireType::Varint
+                  {% elsif non_nil_u[0] == Float64 %}
+                    Binarizator::WireType::Fixed64
+                  {% elsif non_nil_u[0] == Float32 %}
+                    Binarizator::WireType::Fixed32
+                  {% else %}
+                    Binarizator::WireType::LengthDelimited
+                  {% end %}
+                )
+                sz += Binarizator.compute_size(__v.as({{non_nil_u[0]}}))
+              end
+            {% else %}
+              sz += Binarizator.compute_tag_size({{value[:id]}},
+                {% if ivar_type == Int32 || ivar_type == Int64 || ivar_type == Int8 || ivar_type == Int16 || ivar_type == UInt32 || ivar_type == UInt64 || ivar_type == UInt8 || ivar_type == UInt16 || ivar_type == Bool || ivar_type == Time || ivar_type < Enum %}
+                  Binarizator::WireType::Varint
+                {% elsif ivar_type == Float64 %}
+                  Binarizator::WireType::Fixed64
+                {% elsif ivar_type == Float32 %}
+                  Binarizator::WireType::Fixed32
+                {% else %}
+                  Binarizator::WireType::LengthDelimited
+                {% end %}
+              )
+              sz += Binarizator.compute_size(@{{name}})
+            {% end %}
+          {% end %}
+          sz
+          {% end %}
+        {% end %}
+      end
+
+      def __bin_write_to_bytes(buf : UInt8*) : Int32
+        {% verbatim do %}
+          {% begin %}
+          {% fields = {} of Nil => Nil %}
+          {% next_id = 1 %}
+          {% for ivar in @type.instance_vars %}
+            {% ann = ivar.annotation(Binarizator::Field) %}
+            {% ign = (ann && ann[:ignore]) || ivar.annotation(Binarizator::Ignore) %}
+            {% unless ign %}
+              {% id = ann && ann[:id] %}
+              {% unless id %}
+                {% id = next_id %}
+              {% end %}
+              {% next_id = id + 1 %}
+              {% fields[ivar.id] = {id: id, type: ivar.type} %}
+            {% end %}
+          {% end %}
+
+          ptr = buf
+          {% for name, value in fields %}
+            {% ivar_type = value[:type] %}
+            {% if ivar_type.union? %}
+              {% non_nil_u = [] of Nil %}{% for t in ivar_type.union_types %}{% unless t == Nil %}{% non_nil_u << t %}{% end %}{% end %}
+              {% if non_nil_u.size > 1 %}
+                {% for t, idx in non_nil_u %}
+                if (__v = @{{name}}).is_a?({{t}})
+                  __inner_sz = Binarizator.compute_size(__v.as({{t}})) + 1
+                  ptr += Binarizator.write_tag(ptr, {{value[:id]}}, Binarizator::WireType::LengthDelimited)
+                  ptr += Binarizator.encode_varint(ptr, __inner_sz.to_u64!)
+                  ptr[0] = {{idx}}_u8; ptr += 1
+                  ptr += Binarizator.write_to_ptr(ptr, __v.as({{t}}))
+                end
+                {% end %}
+              {% else %}
+                if (__v = @{{name}}).nil?
+                else
+                  ptr += Binarizator.write_tag(ptr, {{value[:id]}},
+                    {% if non_nil_u[0] == Int32 || non_nil_u[0] == Int64 || non_nil_u[0] == Int8 || non_nil_u[0] == Int16 || non_nil_u[0] == UInt32 || non_nil_u[0] == UInt64 || non_nil_u[0] == UInt8 || non_nil_u[0] == UInt16 || non_nil_u[0] == Bool || non_nil_u[0] == Time || non_nil_u[0] < Enum %}
+                      Binarizator::WireType::Varint
+                    {% elsif non_nil_u[0] == Float64 %}
+                      Binarizator::WireType::Fixed64
+                    {% elsif non_nil_u[0] == Float32 %}
+                      Binarizator::WireType::Fixed32
+                    {% else %}
+                      Binarizator::WireType::LengthDelimited
+                    {% end %}
+                  )
+                  ptr += Binarizator.write_to_ptr(ptr, __v.as({{non_nil_u[0]}}))
+                end
+              {% end %}
+            {% else %}
+              ptr += Binarizator.write_tag(ptr, {{value[:id]}},
+                {% if ivar_type == Int32 || ivar_type == Int64 || ivar_type == Int8 || ivar_type == Int16 || ivar_type == UInt32 || ivar_type == UInt64 || ivar_type == UInt8 || ivar_type == UInt16 || ivar_type == Bool || ivar_type == Time || ivar_type < Enum %}
+                  Binarizator::WireType::Varint
+                {% elsif ivar_type == Float64 %}
+                  Binarizator::WireType::Fixed64
+                {% elsif ivar_type == Float32 %}
+                  Binarizator::WireType::Fixed32
+                {% else %}
+                  Binarizator::WireType::LengthDelimited
+                {% end %}
+              )
+              ptr += Binarizator.write_to_ptr(ptr, @{{name}})
+            {% end %}
+          {% end %}
+          (ptr - buf).to_i32!
+          {% end %}
+        {% end %}
+      end
+
       def to_bin : Bytes
         io = IO::Memory.new
         to_bin(io)
@@ -513,7 +641,10 @@ module Binarizator
       end
 
       def to_bytes : Bytes
-        to_bin
+        sz = __bin_compute_serialized_size
+        buf = Bytes.new(sz)
+        __bin_write_to_bytes(buf.to_unsafe)
+        buf
       end
 
       def self.from_bin(io : IO) : self
@@ -559,7 +690,22 @@ module Binarizator
             {% for name, value in fields %}
             when {{value[:id]}}
               {% ivar_type = value[:type] %}
-              {% if ivar_type == Int32 %}
+              {% if ivar_type.union? %}
+                {% non_nil_u = [] of Nil %}{% for t in ivar_type.union_types %}{% unless t == Nil %}{% non_nil_u << t %}{% end %}{% end %}
+                {% if non_nil_u.size > 1 %}
+                  len_tmp, n_tmp = Binarizator.decode_varint(ptr); ptr += n_tmp
+                  disc_tmp = ptr[0]; ptr += 1
+                  case disc_tmp
+                  {% for t, idx in non_nil_u %}
+                  when {{idx}}_u8
+                    val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, {{t}}); @{{name}} = val_tmp; ptr += n_tmp
+                  {% end %}
+                  else; raise "unknown discriminator"
+                  end
+                {% else %}
+                  val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, {{non_nil_u[0]}}); @{{name}} = val_tmp; ptr += n_tmp
+                {% end %}
+              {% elsif ivar_type == Int32 %}
                 val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, Int32); @{{name}} = val_tmp; ptr += n_tmp
               {% elsif ivar_type == Int64 %}
                 val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, Int64); @{{name}} = val_tmp; ptr += n_tmp

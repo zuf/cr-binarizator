@@ -734,6 +734,92 @@ describe Binarizator::Serializable do
     end
   end
 
+  describe "to_bytes / from_bytes" do
+    it "round-trips via to_bytes" do
+      p = TestBasic.new("Alice", 30)
+      bytes = p.to_bytes
+      bytes.should be_a(Bytes)
+      bytes.size.should be > 0
+    end
+
+    it "round-trips via from_bytes" do
+      p = TestBasic.new("Bob", 25)
+      bytes = p.to_bytes
+      restored = TestBasic.from_bytes(bytes)
+      restored.name.should eq("Bob")
+      restored.age.should eq(25)
+    end
+
+    it "to_bytes matches to_bin" do
+      p = TestBasic.new("Charlie", 35)
+      p.to_bytes.should eq(p.to_bin)
+    end
+
+    it "from_bytes matches from_bin" do
+      bytes = TestBasic.new("Dave", 40).to_bin
+      a = TestBasic.from_bytes(bytes)
+      b = TestBasic.from_bin(bytes)
+      a.name.should eq(b.name)
+      a.age.should eq(b.age)
+    end
+
+    it "round-trips all primitives via to_bytes/from_bytes" do
+      obj = TestAllPrimitives.new
+      bytes = obj.to_bytes
+      restored = TestAllPrimitives.from_bytes(bytes)
+      restored.a.should eq(Int8::MAX)
+      restored.b.should eq(Int16::MAX)
+      restored.c.should eq(Int32::MAX)
+      restored.d.should eq(Int64::MAX)
+      restored.e.should eq(UInt8::MAX)
+      restored.f.should eq(UInt16::MAX)
+      restored.g.should eq(UInt32::MAX)
+      restored.h.should eq(UInt64::MAX)
+      restored.i.should eq(3.14_f32)
+      restored.j.should eq(2.71828)
+      restored.k.should be_true
+      restored.l.should eq("hello")
+      restored.m.should eq(Bytes[0xDE, 0xAD, 0xBE, 0xEF])
+    end
+
+    it "round-trips nilable via to_bytes/from_bytes" do
+      obj = TestNilable.new("Alice", "Ali", 30)
+      bytes = obj.to_bytes
+      restored = TestNilable.from_bytes(bytes)
+      restored.name.should eq("Alice")
+      restored.nickname.should eq("Ali")
+      restored.age.should eq(30)
+    end
+
+    it "round-trips nilable with nil via to_bytes/from_bytes" do
+      obj = TestNilable.new("Bob")
+      bytes = obj.to_bytes
+      restored = TestNilable.from_bytes(bytes)
+      restored.name.should eq("Bob")
+      restored.nickname.should be_nil
+      restored.age.should be_nil
+    end
+
+    it "to_bytes/from_bytes match to_bin/from_bin with all types" do
+      obj = TestAllPrimitives.new
+      obj.to_bytes.should eq(obj.to_bin)
+      all_bin = obj.to_bin
+      a = TestAllPrimitives.from_bytes(all_bin)
+      b = TestAllPrimitives.from_bin(all_bin)
+      a.c.should eq(b.c)
+      a.j.should eq(b.j)
+      a.l.should eq(b.l)
+    end
+
+    it "round-trips union via to_bytes/from_bytes" do
+      obj = TestUnion.new(42)
+      bytes = obj.to_bytes
+      restored = TestUnion.from_bytes(bytes)
+      restored.data.should eq(42)
+      restored.data.should be_a(Int32)
+    end
+  end
+
   describe "IO types" do
     it "round-trips via IO::Memory" do
       p = TestBasic.new("Alice", 30)

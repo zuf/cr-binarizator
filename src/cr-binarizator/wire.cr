@@ -8,12 +8,12 @@ module Binarizator
 
   @[AlwaysInline]
   def self.write_tag(io : IO, field_id : Int, wire_type : WireType) : Nil
-    encode_varint(io, ((field_id << 3) | wire_type.value).to_u64)
+    encode_varint(io, ((field_id << 3) | wire_type.value).to_u64!)
   end
 
   @[AlwaysInline]
   def self.write_tag(buf : UInt8*, field_id : Int, wire_type : WireType) : Int32
-    encode_varint(buf, ((field_id << 3) | wire_type.value).to_u64)
+    encode_varint(buf, ((field_id << 3) | wire_type.value).to_u64!)
   end
 
   @[AlwaysInline]
@@ -100,18 +100,18 @@ module Binarizator
 
   @[AlwaysInline]
   def self.write_inner(io : IO, value : Bool) : Nil
-    encode_varint(io, value.to_u64)
+    encode_varint(io, value.to_u64!)
   end
 
   @[AlwaysInline]
   def self.write_inner(io : IO, value : String) : Nil
-    encode_varint(io, value.bytesize.to_u64)
+    encode_varint(io, value.bytesize.to_u64!)
     io.write(value.to_slice)
   end
 
   @[AlwaysInline]
   def self.write_inner(io : IO, value : Bytes) : Nil
-    encode_varint(io, value.size.to_u64)
+    encode_varint(io, value.size.to_u64!)
     io.write(value)
   end
 
@@ -122,31 +122,125 @@ module Binarizator
 
   @[AlwaysInline]
   def self.write_inner(io : IO, value : Enum) : Nil
-    encode_varint(io, value.value.to_u64)
+    encode_varint(io, value.value.to_u64!)
   end
 
   @[AlwaysInline]
   def self.write_inner(io : IO, value : Binarizator::Serializable) : Nil
     buf = IO::Memory.new
     value.to_bin(buf)
-    encode_varint(io, buf.size.to_u64)
+    encode_varint(io, buf.size.to_u64!)
     io.write(buf.to_slice)
   end
 
   @[AlwaysInline]
-  def self.write_inner(io : IO, value : Nil) : Nil
+  def self.write_to_ptr(buf : UInt8*, value : Nil) : Nil
     io.write_byte(0_u8)
   end
 
   @[AlwaysInline]
+  def self.compute_size(value : Int32) : Int32
+    signed_varint_size(value.to_i64!)
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : Int64) : Int32
+    signed_varint_size(value)
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : Int16) : Int32
+    signed_varint_size(value.to_i64!)
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : Int8) : Int32
+    signed_varint_size(value.to_i64!)
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : UInt32) : Int32
+    varint_size(value.to_u64!)
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : UInt64) : Int32
+    varint_size(value)
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : UInt16) : Int32
+    varint_size(value.to_u64!)
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : UInt8) : Int32
+    varint_size(value.to_u64!)
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : Float32) : Int32
+    4
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : Float64) : Int32
+    8
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : Bool) : Int32
+    1
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : String) : Int32
+    varint_size(value.bytesize.to_u64!) + value.bytesize
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : Bytes) : Int32
+    varint_size(value.size.to_u64!) + value.size
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : Time) : Int32
+    signed_varint_size(value.to_unix_ns.to_i64!)
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : Enum) : Int32
+    varint_size(value.value.to_u64!)
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : Array(T)) : Int32 forall T
+    sz = varint_size(value.size.to_u64!)
+    value.each { |e| sz += compute_size(e) }
+    sz
+  end
+
+  @[AlwaysInline]
+  def self.compute_size(value : Hash(K, V)) : Int32 forall K, V
+    sz = varint_size(value.size.to_u64!)
+    value.each { |k, v| sz += compute_size(k) + compute_size(v) }
+    sz
+  end
+
+  @[AlwaysInline]
+  def self.compute_tag_size(field_id : Int, wire_type : WireType) : Int32
+    varint_size(((field_id << 3) | wire_type.value).to_u64!)
+  end
+
+  @[AlwaysInline]
   def self.write_inner(io : IO, value : Array(T)) : Nil forall T
-    encode_varint(io, value.size.to_u64)
+    encode_varint(io, value.size.to_u64!)
     value.each { |e| write_inner(io, e) }
   end
 
   @[AlwaysInline]
   def self.write_inner(io : IO, value : Hash(K, V)) : Nil forall K, V
-    encode_varint(io, value.size.to_u64)
+    encode_varint(io, value.size.to_u64!)
     value.each do |k, v|
       write_inner(io, k)
       write_inner(io, v)
@@ -282,7 +376,7 @@ module Binarizator
   @[AlwaysInline]
   def self.write_to_ptr(buf : UInt8*, value : String) : Int32
     len = value.bytesize
-    n = encode_varint(buf, len.to_u64)
+    n = encode_varint(buf, len.to_u64!)
     Bytes.new(buf + n, len).copy_from(value.to_slice)
     n + len
   end
@@ -339,7 +433,7 @@ module Binarizator
 
   @[AlwaysInline]
   def self.write_to_ptr(buf : UInt8*, value : Enum) : Int32
-    encode_varint(buf, value.value.to_u64)
+    encode_varint(buf, value.value.to_u64!)
   end
 
   @[AlwaysInline]
