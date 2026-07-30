@@ -12,6 +12,11 @@ module Binarizator
   end
 
   @[AlwaysInline]
+  def self.write_tag(buf : UInt8*, field_id : Int, wire_type : WireType) : Int32
+    encode_varint(buf, ((field_id << 3) | wire_type.value).to_u64)
+  end
+
+  @[AlwaysInline]
   def self.read_tag(io : IO) : {Int32, WireType}?
     value = decode_varint(io)
     field_id = (value >> 3).to_i32!
@@ -19,6 +24,14 @@ module Binarizator
     {field_id, wire_type}
   rescue IO::EOFError
     nil
+  end
+
+  @[AlwaysInline]
+  def self.read_tag(buf : UInt8*) : {Int32, WireType, Int32}
+    value, n = decode_varint(buf)
+    field_id = (value >> 3).to_i32!
+    wire_type = WireType.new((value & 0x07).to_u8!)
+    {field_id, wire_type, n}
   end
 
   def self.skip_field(io : IO, wire_type : WireType) : Nil
@@ -239,5 +252,228 @@ module Binarizator
       hash[k] = v
     end
     hash
+  end
+
+  # Pointer-based helpers for to_bytes / from_bytes.
+  # Returns bytes consumed (write) or value+consumed (read).
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : Int32) : Int32
+    encode_signed_varint(buf, value.to_i64!)
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : Int64) : Int32
+    encode_signed_varint(buf, value)
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : Float64) : Int32
+    ptr = buf.as(Pointer(Float64))
+    ptr.value = value
+    8
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : Bool) : Int32
+    buf[0] = value ? 1_u8 : 0_u8
+    1
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : String) : Int32
+    len = value.bytesize
+    n = encode_varint(buf, len.to_u64)
+    Bytes.new(buf + n, len).copy_from(value.to_slice)
+    n + len
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : Time) : Int32
+    encode_signed_varint(buf, value.to_unix_ns.to_i64!)
+  end
+
+  # Missing write_to_ptr overloads
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : Int16) : Int32
+    encode_signed_varint(buf, value.to_i64!)
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : Int8) : Int32
+    encode_signed_varint(buf, value.to_i64!)
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : UInt32) : Int32
+    encode_varint(buf, value.to_u64!)
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : UInt64) : Int32
+    encode_varint(buf, value)
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : UInt16) : Int32
+    encode_varint(buf, value.to_u64!)
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : UInt8) : Int32
+    encode_varint(buf, value.to_u64!)
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : Float32) : Int32
+    ptr = buf.as(Pointer(Float32))
+    ptr.value = value
+    4
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : Bytes) : Int32
+    n = encode_varint(buf, value.size.to_u64!)
+    Bytes.new(buf + n, value.size).copy_from(value)
+    n + value.size
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : Enum) : Int32
+    encode_varint(buf, value.value.to_u64)
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : Binarizator::Serializable) : Int32
+    sub = value.to_bin
+    n = encode_varint(buf, sub.size.to_u64!)
+    Bytes.new(buf + n, sub.size).copy_from(sub)
+    n + sub.size
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : Array(T)) : Int32 forall T
+    n = encode_varint(buf, value.size.to_u64!)
+    ptr = buf + n
+    value.each { |e| ptr += write_to_ptr(ptr, e) }
+    ptr - buf
+  end
+
+  @[AlwaysInline]
+  def self.write_to_ptr(buf : UInt8*, value : Hash(K, V)) : Int32 forall K, V
+    n = encode_varint(buf, value.size.to_u64!)
+    ptr = buf + n
+    value.each { |k, v| ptr += write_to_ptr(ptr, k); ptr += write_to_ptr(ptr, v) }
+    ptr - buf
+  end
+
+  # Missing read_from_ptr overloads
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : Int32.class) : {Int32, Int32}
+    val, n = decode_signed_varint(buf)
+    {val.to_i32!, n}
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : Int64.class) : {Int64, Int32}
+    decode_signed_varint(buf)
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : Int16.class) : {Int16, Int32}
+    val, n = decode_signed_varint(buf)
+    {val.to_i16!, n}
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : Int8.class) : {Int8, Int32}
+    val, n = decode_signed_varint(buf)
+    {val.to_i8!, n}
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : UInt32.class) : {UInt32, Int32}
+    val, n = decode_varint(buf)
+    {val.to_u32!, n}
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : UInt64.class) : {UInt64, Int32}
+    decode_varint(buf)
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : UInt16.class) : {UInt16, Int32}
+    val, n = decode_varint(buf)
+    {val.to_u16!, n}
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : UInt8.class) : {UInt8, Int32}
+    val, n = decode_varint(buf)
+    {val.to_u8!, n}
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : Float32.class) : {Float32, Int32}
+    ptr = buf.as(Pointer(Float32))
+    {ptr.value, 4}
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : Float64.class) : {Float64, Int32}
+    ptr = buf.as(Pointer(Float64))
+    {ptr.value, 8}
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : Bool.class) : {Bool, Int32}
+    {buf[0] != 0, 1}
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : String.class) : {String, Int32}
+    len, n = decode_varint(buf)
+    slice = Bytes.new(buf + n, len)
+    {String.new(slice), n + len}
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : Bytes.class) : {Bytes, Int32}
+    len, n = decode_varint(buf)
+    {Bytes.new(buf + n, len), n + len}
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : Time.class) : {Time, Int32}
+    val, n = decode_signed_varint(buf)
+    {Time.unix_ns(val), n}
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : Array(T).class) : {Array(T), Int32} forall T
+    count, n = decode_varint(buf)
+    ptr = buf + n
+    arr = Array(T).new(count)
+    count.times do
+      val, sz = read_from_ptr(ptr, T)
+      ptr += sz
+      arr << val
+    end
+    {arr, ptr - buf}
+  end
+
+  @[AlwaysInline]
+  def self.read_from_ptr(buf : UInt8*, type : Hash(K, V).class) : {Hash(K, V), Int32} forall K, V
+    count, n = decode_varint(buf)
+    ptr = buf + n
+    hash = Hash(K, V).new(initial_capacity: count)
+    count.times do
+      k, sk = read_from_ptr(ptr, K)
+      ptr += sk
+      v, sv = read_from_ptr(ptr, V)
+      ptr += sv
+      hash[k] = v
+    end
+    {hash, ptr - buf}
   end
 end

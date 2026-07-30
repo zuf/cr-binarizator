@@ -512,12 +512,109 @@ module Binarizator
         io.to_slice
       end
 
+      def to_bytes : Bytes
+        to_bin
+      end
+
       def self.from_bin(io : IO) : self
         new(io)
       end
 
       def self.from_bin(bytes : Bytes) : self
         from_bin(IO::Memory.new(bytes))
+      end
+
+      def self.from_bytes(bytes : Bytes) : self
+        {% if @type.is_a?(StructType) %}
+          from_bin(bytes)
+        {% else %}
+          obj = allocate
+          obj.__bin_deserialize_from_ptr(bytes.to_unsafe, bytes.to_unsafe + bytes.size)
+          obj
+        {% end %}
+      end
+
+      def __bin_deserialize_from_ptr(ptr : UInt8*, end_ptr : UInt8*)
+        {% verbatim do %}
+          {% begin %}
+          {% fields = {} of Nil => Nil %}
+          {% next_id = 1 %}
+          {% for ivar in @type.instance_vars %}
+            {% ann = ivar.annotation(Binarizator::Field) %}
+            {% ign = (ann && ann[:ignore]) || ivar.annotation(Binarizator::Ignore) %}
+            {% unless ign %}
+              {% id = ann && ann[:id] %}
+              {% unless id %}
+                {% id = next_id %}
+              {% end %}
+              {% next_id = id + 1 %}
+              {% fields[ivar.id] = {id: id, type: ivar.type} %}
+            {% end %}
+          {% end %}
+
+          while ptr < end_ptr
+            field_id, wire_type, tag_size = Binarizator.read_tag(ptr)
+            ptr += tag_size
+            case field_id
+            {% for name, value in fields %}
+            when {{value[:id]}}
+              {% ivar_type = value[:type] %}
+              {% if ivar_type == Int32 %}
+                val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, Int32); @{{name}} = val_tmp; ptr += n_tmp
+              {% elsif ivar_type == Int64 %}
+                val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, Int64); @{{name}} = val_tmp; ptr += n_tmp
+              {% elsif ivar_type == Int16 %}
+                val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, Int16); @{{name}} = val_tmp; ptr += n_tmp
+              {% elsif ivar_type == Int8 %}
+                val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, Int8); @{{name}} = val_tmp; ptr += n_tmp
+              {% elsif ivar_type == UInt32 %}
+                val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, UInt32); @{{name}} = val_tmp; ptr += n_tmp
+              {% elsif ivar_type == UInt64 %}
+                val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, UInt64); @{{name}} = val_tmp; ptr += n_tmp
+              {% elsif ivar_type == UInt16 %}
+                val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, UInt16); @{{name}} = val_tmp; ptr += n_tmp
+              {% elsif ivar_type == UInt8 %}
+                val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, UInt8); @{{name}} = val_tmp; ptr += n_tmp
+              {% elsif ivar_type == Float32 %}
+                val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, Float32); @{{name}} = val_tmp; ptr += n_tmp
+              {% elsif ivar_type == Float64 %}
+                val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, Float64); @{{name}} = val_tmp; ptr += n_tmp
+              {% elsif ivar_type == Bool %}
+                val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, Bool); @{{name}} = val_tmp; ptr += n_tmp
+              {% elsif ivar_type == String %}
+                val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, String); @{{name}} = val_tmp; ptr += n_tmp
+              {% elsif ivar_type == Bytes || ivar_type == Slice(UInt8) %}
+                val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, Bytes); @{{name}} = val_tmp; ptr += n_tmp
+              {% elsif ivar_type == Time || ivar_type < Time %}
+                val_tmp, n_tmp = Binarizator.read_from_ptr(ptr, Time); @{{name}} = val_tmp; ptr += n_tmp
+              {% elsif ivar_type < Enum %}
+                val_tmp, n_tmp = Binarizator.decode_varint(ptr); @{{name}} = {{ivar_type}}.new(val_tmp.to_u8!); ptr += n_tmp
+              {% elsif ivar_type < Binarizator::Serializable %}
+                len_tmp, n_tmp = Binarizator.decode_varint(ptr); ptr += n_tmp
+                @{{name}} = {{ivar_type}}.from_bin(Bytes.new(ptr, len_tmp)); ptr += len_tmp
+              {% elsif ivar_type.type_vars.size == 2 && ivar_type.name.split("(")[0] == "Hash" %}
+                len_tmp, n_tmp = Binarizator.decode_varint(ptr); ptr += n_tmp
+                ptr_end = ptr + len_tmp
+                @{{name}} = {} of {{ivar_type.type_vars[0]}} => {{ivar_type.type_vars[1]}}
+                while ptr < ptr_end
+                  k_tmp, sk_tmp = Binarizator.read_from_ptr(ptr, {{ivar_type.type_vars[0]}}); ptr += sk_tmp
+                  v_tmp, sv_tmp = Binarizator.read_from_ptr(ptr, {{ivar_type.type_vars[1]}}); ptr += sv_tmp
+                  @{{name}}[k_tmp] = v_tmp
+                end
+              {% elsif ivar_type.type_vars.size > 0 && ivar_type.name.split("(")[0] == "Array" %}
+                len_tmp, n_tmp = Binarizator.decode_varint(ptr); ptr += n_tmp
+                arr_tmp, consumed = Binarizator.read_from_ptr(ptr, {{ivar_type}})
+                @{{name}} = arr_tmp; ptr += consumed
+              {% else %}
+                {% raise "Binarizator: __bin_deserialize_from_ptr unsupported type #{ivar_type}" %}
+              {% end %}
+            {% end %}
+            else
+              raise "Binarizator: unknown field id #{field_id}"
+            end
+          end
+          {% end %}
+        {% end %}
       end
     end
   end
