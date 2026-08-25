@@ -134,11 +134,6 @@ module Binarizator
   end
 
   @[AlwaysInline]
-  def self.write_to_ptr(buf : UInt8*, value : Nil) : Nil
-    io.write_byte(0_u8)
-  end
-
-  @[AlwaysInline]
   def self.compute_size(value : Int32) : Int32
     signed_varint_size(value.to_i64!)
   end
@@ -303,10 +298,24 @@ module Binarizator
     decode_varint(io) != 0
   end
 
+  # Reads a length-prefixed UTF-8 string from the IO.
+  # String.new(bytesize) block must return the character count, not the byte
+  # count, otherwise multibyte characters are decoded as U+FFFD.
+  @[AlwaysInline]
+  def self.read_utf8_string(io : IO, len : UInt64) : String
+    String.new(len) do |buffer|
+      io.read_fully(Slice.new(buffer, len))
+      continuations = 0_u64
+      len.times do |i|
+        continuations += 1_u64 if (buffer[i] & 0xC0) == 0x80
+      end
+      {len.to_i32!, (len - continuations).to_i32!}
+    end
+  end
+
   @[AlwaysInline]
   def self.read_inner(io : IO, type : String.class) : String
-    len = decode_varint(io)
-    String.new(len) { |buffer| io.read_fully(Slice.new(buffer, len)); {len, len} }
+    read_utf8_string(io, decode_varint(io))
   end
 
   @[AlwaysInline]
@@ -377,7 +386,7 @@ module Binarizator
   def self.write_to_ptr(buf : UInt8*, value : String) : Int32
     len = value.bytesize
     n = encode_varint(buf, len.to_u64!)
-    Bytes.new(buf + n, len).copy_from(value.to_slice)
+    value.to_unsafe.copy_to(buf + n, len)
     n + len
   end
 
@@ -427,7 +436,7 @@ module Binarizator
   @[AlwaysInline]
   def self.write_to_ptr(buf : UInt8*, value : Bytes) : Int32
     n = encode_varint(buf, value.size.to_u64!)
-    Bytes.new(buf + n, value.size).copy_from(value)
+    value.copy_to(buf + n, value.size)
     n + value.size
   end
 
@@ -437,11 +446,17 @@ module Binarizator
   end
 
   @[AlwaysInline]
+  def self.compute_size(value : Binarizator::Serializable) : Int32
+    sz = value.__bin_compute_serialized_size
+    varint_size(sz.to_u64!) + sz
+  end
+
+  @[AlwaysInline]
   def self.write_to_ptr(buf : UInt8*, value : Binarizator::Serializable) : Int32
-    sub = value.to_bin
-    n = encode_varint(buf, sub.size.to_u64!)
-    Bytes.new(buf + n, sub.size).copy_from(sub)
-    n + sub.size
+    sz = value.__bin_compute_serialized_size
+    n = encode_varint(buf, sz.to_u64!)
+    value.__bin_write_to_bytes(buf + n)
+    n + sz
   end
 
   @[AlwaysInline]
@@ -449,7 +464,7 @@ module Binarizator
     n = encode_varint(buf, value.size.to_u64!)
     ptr = buf + n
     value.each { |e| ptr += write_to_ptr(ptr, e) }
-    ptr - buf
+    (ptr - buf).to_i32!
   end
 
   @[AlwaysInline]
@@ -457,7 +472,53 @@ module Binarizator
     n = encode_varint(buf, value.size.to_u64!)
     ptr = buf + n
     value.each { |k, v| ptr += write_to_ptr(ptr, k); ptr += write_to_ptr(ptr, v) }
-    ptr - buf
+    (ptr - buf).to_i32!
+  end
+
+  # Write an Array field as LengthDelimited: tag + length + count + elements.
+  # Matches to_bin/from_bin wire format (arrays are count-prefixed as fields).
+  @[AlwaysInline]
+  def self.write_collection_field(buf : UInt8*, field_id : Int, value : Array(T)) : Int32 forall T
+    inner_sz = compute_size(value)
+    ptr = write_tag(buf, field_id, WireType::LengthDelimited)
+    ptr += encode_varint(buf + ptr, inner_sz.to_u64!)
+    ptr + write_to_ptr(buf + ptr, value)
+  end
+
+  # Size of an Array field: tag + length-varint + count + elements.
+  @[AlwaysInline]
+  def self.collection_field_size(field_id : Int, value : Array(T)) : Int32 forall T
+    inner_sz = compute_size(value)
+    compute_tag_size(field_id, WireType::LengthDelimited) + varint_size(inner_sz.to_u64!) + inner_sz
+  end
+
+  # Hash field content size: sum of key/value sizes, WITHOUT count prefix
+  # (hash fields are written as tag + length + k/v pairs, no count).
+  @[AlwaysInline]
+  def self.hash_content_size(value : Hash(K, V)) : Int32 forall K, V
+    sz = 0
+    value.each { |k, v| sz += compute_size(k) + compute_size(v) }
+    sz
+  end
+
+  # Write a Hash field as LengthDelimited: tag + length + k/v pairs (no count).
+  @[AlwaysInline]
+  def self.write_hash_field(buf : UInt8*, field_id : Int, value : Hash(K, V)) : Int32 forall K, V
+    inner_sz = hash_content_size(value)
+    ptr = write_tag(buf, field_id, WireType::LengthDelimited)
+    ptr += encode_varint(buf + ptr, inner_sz.to_u64!)
+    value.each do |k, v|
+      ptr += write_to_ptr(buf + ptr, k)
+      ptr += write_to_ptr(buf + ptr, v)
+    end
+    ptr
+  end
+
+  # Size of a Hash field: tag + length-varint + k/v pairs.
+  @[AlwaysInline]
+  def self.hash_field_size(field_id : Int, value : Hash(K, V)) : Int32 forall K, V
+    inner_sz = hash_content_size(value)
+    compute_tag_size(field_id, WireType::LengthDelimited) + varint_size(inner_sz.to_u64!) + inner_sz
   end
 
   # Missing read_from_ptr overloads
@@ -527,8 +588,7 @@ module Binarizator
   @[AlwaysInline]
   def self.read_from_ptr(buf : UInt8*, type : String.class) : {String, Int32}
     len, n = decode_varint(buf)
-    slice = Bytes.new(buf + n, len)
-    {String.new(slice), n + len}
+    {String.new(buf + n, len), n + len}
   end
 
   @[AlwaysInline]
@@ -547,13 +607,12 @@ module Binarizator
   def self.read_from_ptr(buf : UInt8*, type : Array(T).class) : {Array(T), Int32} forall T
     count, n = decode_varint(buf)
     ptr = buf + n
-    arr = Array(T).new(count)
-    count.times do
+    arr = Array(T).new(count) {
       val, sz = read_from_ptr(ptr, T)
       ptr += sz
-      arr << val
-    end
-    {arr, ptr - buf}
+      val
+    }
+    {arr, (ptr - buf).to_i32!}
   end
 
   @[AlwaysInline]
@@ -568,6 +627,6 @@ module Binarizator
       ptr += sv
       hash[k] = v
     end
-    {hash, ptr - buf}
+    {hash, (ptr - buf).to_i32!}
   end
 end

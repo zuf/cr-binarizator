@@ -314,6 +314,16 @@ private class TestNegativeInts
   end
 end
 
+private class EmptyItem
+  include Binarizator::Serializable
+end
+
+private class SimpleItem
+  include Binarizator::Serializable
+
+  @a = 1
+end
+
 private class TestPackedInts
   include Binarizator::Serializable
 
@@ -818,6 +828,49 @@ describe Binarizator::Serializable do
       restored.data.should eq(42)
       restored.data.should be_a(Int32)
     end
+
+    it "round-trips nested via to_bytes/from_bytes" do
+      inner = TestBasic.new("Inner", 99)
+      obj = TestNested.new(inner, "extra")
+      bytes = obj.to_bytes
+      obj.to_bytes.should eq(obj.to_bin)
+      restored = TestNested.from_bytes(bytes)
+      restored.basic.name.should eq("Inner")
+      restored.basic.age.should eq(99)
+      restored.extra.should eq("extra")
+    end
+
+    it "round-trips arrays and hash via to_bytes/from_bytes" do
+      obj = TestArray.new(["a", "b", "c"], [1, 2, 3])
+      bytes = obj.to_bytes
+      obj.to_bytes.should eq(obj.to_bin)
+      restored = TestArray.from_bytes(bytes)
+      restored.tags.should eq(["a", "b", "c"])
+      restored.scores.should eq([1, 2, 3])
+
+      hash = TestHashSimple.new({"x" => 1, "y" => 2})
+      bytes = hash.to_bytes
+      hash.to_bytes.should eq(hash.to_bin)
+      restored_hash = TestHashSimple.from_bytes(bytes)
+      restored_hash.map.should eq({"x" => 1, "y" => 2})
+    end
+
+    it "round-trips EmptyItem via to_bytes/from_bytes" do
+      e = EmptyItem.new
+      e.to_bytes.should be_empty
+      e.to_bytes.should eq(e.to_bin)
+      EmptyItem.from_bytes(e.to_bytes).should be_a(EmptyItem)
+      EmptyItem.from_bin(e.to_bin).should be_a(EmptyItem)
+    end
+
+    it "round-trips SimpleItem via to_bytes/from_bytes" do
+      s = SimpleItem.new
+      s.to_bytes.should eq(Bytes[0x08, 0x02])
+      s.to_bytes.should eq(s.to_bin)
+      restored = SimpleItem.from_bytes(s.to_bytes)
+      restored.to_bytes.should eq(s.to_bytes)
+      SimpleItem.from_bin(s.to_bin).to_bytes.should eq(s.to_bytes)
+    end
   end
 
   describe "IO types" do
@@ -882,6 +935,139 @@ describe Binarizator::Serializable do
       restored.basic.name.should eq("Inner")
       restored.basic.age.should eq(99)
       restored.extra.should eq("extra")
+    end
+  end
+
+  describe "multibyte strings" do
+    it "round-trips a field with Cyrillic characters" do
+      obj = TestBasic.new("Привет, мир!", 30)
+      restored = TestBasic.from_bin(obj.to_bin)
+      restored.name.should eq("Привет, мир!")
+      restored.age.should eq(30)
+    end
+
+    it "round-trips a field with emoji (4-byte chars)" do
+      obj = TestBasic.new("hello 😀🎉", 30)
+      restored = TestBasic.from_bin(obj.to_bin)
+      restored.name.should eq("hello 😀🎉")
+    end
+
+    it "round-trips a field with mixed multi-script text" do
+      obj = TestBasic.new("日本語 中文 español", 30)
+      restored = TestBasic.from_bin(obj.to_bin)
+      restored.name.should eq("日本語 中文 español")
+    end
+
+    it "round-trips a string with only multibyte characters" do
+      obj = TestBasic.new("ЖЖЖЖ", 30)
+      restored = TestBasic.from_bin(obj.to_bin)
+      restored.name.should eq("ЖЖЖЖ")
+    end
+
+    it "serializes by bytesize, not char count" do
+      obj = TestBasic.new("Ж", 30)
+      bytes = obj.to_bin
+      # "Ж" is 1 char but 2 bytes (0xD0 0x96); wire length prefix uses bytesize
+      bytes.size.should eq(6)
+      restored = TestBasic.from_bin(bytes)
+      restored.name.should eq("Ж")
+    end
+
+    it "round-trips multibyte strings in arrays" do
+      obj = TestArray.new(["привет", "😀", "日本語"], [1, 2, 3])
+      restored = TestArray.from_bin(obj.to_bin)
+      restored.tags.should eq(["привет", "😀", "日本語"])
+    end
+
+    it "round-trips multibyte strings in hash keys" do
+      obj = TestHashSimple.new({"ключ" => 1, "😀" => 2})
+      restored = TestHashSimple.from_bin(obj.to_bin)
+      restored.map.should eq({"ключ" => 1, "😀" => 2})
+    end
+
+    it "round-trips multibyte strings as scalar" do
+      bytes = Binarizator.to_bytes("Привет 😀")
+      Binarizator.from_bytes(bytes, String).should eq("Привет 😀")
+    end
+
+    it "round-trips multibyte strings via to_bytes/from_bytes" do
+      obj = TestBasic.new("Мировой 🌍", 30)
+      bytes = obj.to_bytes
+      bytes.should eq(obj.to_bin)
+      restored = TestBasic.from_bytes(bytes)
+      restored.name.should eq("Мировой 🌍")
+    end
+  end
+
+  describe "scalar to_bytes/from_bytes" do
+    it "round-trips Int64" do
+      bytes = Binarizator.to_bytes(-123456789_i64)
+      Binarizator.from_bytes(bytes, Int64).should eq(-123456789_i64)
+    end
+
+    it "round-trips signed integers" do
+      bytes = Binarizator.to_bytes(Int8::MAX)
+      Binarizator.from_bytes(bytes, Int8).should eq(Int8::MAX)
+      bytes = Binarizator.to_bytes(Int16::MAX)
+      Binarizator.from_bytes(bytes, Int16).should eq(Int16::MAX)
+      bytes = Binarizator.to_bytes(Int32::MAX)
+      Binarizator.from_bytes(bytes, Int32).should eq(Int32::MAX)
+      bytes = Binarizator.to_bytes(Int64::MAX)
+      Binarizator.from_bytes(bytes, Int64).should eq(Int64::MAX)
+    end
+
+    it "round-trips negative values" do
+      bytes = Binarizator.to_bytes(-1_i64)
+      Binarizator.from_bytes(bytes, Int64).should eq(-1_i64)
+    end
+
+    it "round-trips unsigned integers" do
+      bytes = Binarizator.to_bytes(UInt8::MAX)
+      Binarizator.from_bytes(bytes, UInt8).should eq(UInt8::MAX)
+      bytes = Binarizator.to_bytes(UInt16::MAX)
+      Binarizator.from_bytes(bytes, UInt16).should eq(UInt16::MAX)
+      bytes = Binarizator.to_bytes(UInt32::MAX)
+      Binarizator.from_bytes(bytes, UInt32).should eq(UInt32::MAX)
+      bytes = Binarizator.to_bytes(UInt64::MAX)
+      Binarizator.from_bytes(bytes, UInt64).should eq(UInt64::MAX)
+    end
+
+    it "round-trips floats" do
+      bytes = Binarizator.to_bytes(3.14159_f64)
+      Binarizator.from_bytes(bytes, Float64).should eq(3.14159_f64)
+
+      bytes32 = Binarizator.to_bytes(2.5_f32)
+      Binarizator.from_bytes(bytes32, Float32).should eq(2.5_f32)
+    end
+
+    it "round-trips Bool" do
+      Binarizator.from_bytes(Binarizator.to_bytes(true), Bool).should be_true
+      Binarizator.from_bytes(Binarizator.to_bytes(false), Bool).should be_false
+    end
+
+    it "round-trips String" do
+      bytes = Binarizator.to_bytes("hello")
+      Binarizator.from_bytes(bytes, String).should eq("hello")
+    end
+
+    it "round-trips Bytes" do
+      bytes = Binarizator.to_bytes(Bytes[0x01, 0x02, 0x03])
+      Binarizator.from_bytes(bytes, Bytes).should eq(Bytes[0x01, 0x02, 0x03])
+    end
+
+    it "round-trips Time" do
+      t = Time.unix(1_000_000)
+      Binarizator.from_bytes(Binarizator.to_bytes(t), Time).should eq(t)
+    end
+
+    it "round-trips Array" do
+      arr = [1, 2, 3]
+      Binarizator.from_bytes(Binarizator.to_bytes(arr), Array(Int32)).should eq(arr)
+    end
+
+    it "round-trips Hash" do
+      hash = {"a" => 1, "b" => 2}
+      Binarizator.from_bytes(Binarizator.to_bytes(hash), Hash(String, Int32)).should eq(hash)
     end
   end
 end

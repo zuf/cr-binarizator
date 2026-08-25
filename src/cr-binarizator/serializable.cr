@@ -3,11 +3,11 @@ module Binarizator
     macro included
       def self.new(io : IO)
         instance = allocate
-        instance.initialize(__bin_io: io)
+        instance.__bin_initialize(io)
         instance
       end
 
-      def initialize(*, __bin_io io : IO)
+      def __bin_initialize(io : IO)
         {% verbatim do %}
           {% begin %}
           {% fields = {} of Nil => Nil %}
@@ -88,7 +88,7 @@ module Binarizator
                     {% elsif t == String %}
                       begin
                         __len2 = Binarizator.decode_varint(__inner)
-                    @{{name}} = String.new(__len2) { |buf| __inner.read_fully(Slice.new(buf, __len2)); {__len2, __len2} }
+                    @{{name}} = Binarizator.read_utf8_string(__inner, __len2)
                       end
                     {% elsif t == Bytes || t == Slice(UInt8) %}
                       begin
@@ -128,7 +128,7 @@ module Binarizator
                   {% elsif t == String %}
                     begin
                       __len2 = Binarizator.decode_varint(io)
-                  @{{name}} = String.new(__len2) { |buf| io.read_fully(Slice.new(buf, __len2)); {__len2, __len2} }
+                  @{{name}} = Binarizator.read_utf8_string(io, __len2)
                     end
                   {% elsif t == Bytes || t == Slice(UInt8) %}
                     begin
@@ -225,7 +225,7 @@ module Binarizator
                 {% elsif ivar_type == String %}
                   begin
                     __len2 = Binarizator.decode_varint(io)
-                  @{{name}} = String.new(__len2) { |buf| io.read_fully(Slice.new(buf, __len2)); {__len2, __len2} }
+                  @{{name}} = Binarizator.read_utf8_string(io, __len2)
                   end
                 {% elsif ivar_type == Bytes || ivar_type == Slice(UInt8) %}
                   begin
@@ -531,32 +531,49 @@ module Binarizator
               {% non_nil_u = [] of Nil %}{% for t in ivar_type.union_types %}{% unless t == Nil %}{% non_nil_u << t %}{% end %}{% end %}
               if (__v = @{{name}}).nil?
               else
+                {% non_nil_t = non_nil_u[0] %}
+                {% is_hash = non_nil_t.type_vars.size == 2 && non_nil_t.name.split("(")[0] == "Hash" %}
+                {% is_array = non_nil_t.type_vars.size > 0 && non_nil_t.name.split("(")[0] == "Array" %}
+                {% if is_hash %}
+                  sz += Binarizator.hash_field_size({{value[:id]}}, __v.as({{non_nil_t}}))
+                {% elsif is_array %}
+                  sz += Binarizator.collection_field_size({{value[:id]}}, __v.as({{non_nil_t}}))
+                {% else %}
+                  sz += Binarizator.compute_tag_size({{value[:id]}},
+                    {% if non_nil_t == Int32 || non_nil_t == Int64 || non_nil_t == Int8 || non_nil_t == Int16 || non_nil_t == UInt32 || non_nil_t == UInt64 || non_nil_t == UInt8 || non_nil_t == UInt16 || non_nil_t == Bool || non_nil_t == Time || non_nil_t < Enum %}
+                      Binarizator::WireType::Varint
+                    {% elsif non_nil_t == Float64 %}
+                      Binarizator::WireType::Fixed64
+                    {% elsif non_nil_t == Float32 %}
+                      Binarizator::WireType::Fixed32
+                    {% else %}
+                      Binarizator::WireType::LengthDelimited
+                    {% end %}
+                  )
+                  sz += Binarizator.compute_size(__v.as({{non_nil_t}}))
+                {% end %}
+              end
+            {% else %}
+              {% is_hash = ivar_type.type_vars.size == 2 && ivar_type.name.split("(")[0] == "Hash" %}
+              {% is_array = ivar_type.type_vars.size > 0 && ivar_type.name.split("(")[0] == "Array" %}
+              {% if is_hash %}
+                sz += Binarizator.hash_field_size({{value[:id]}}, @{{name}})
+              {% elsif is_array %}
+                sz += Binarizator.collection_field_size({{value[:id]}}, @{{name}})
+              {% else %}
                 sz += Binarizator.compute_tag_size({{value[:id]}},
-                  {% if non_nil_u[0] == Int32 || non_nil_u[0] == Int64 || non_nil_u[0] == Int8 || non_nil_u[0] == Int16 || non_nil_u[0] == UInt32 || non_nil_u[0] == UInt64 || non_nil_u[0] == UInt8 || non_nil_u[0] == UInt16 || non_nil_u[0] == Bool || non_nil_u[0] == Time || non_nil_u[0] < Enum %}
+                  {% if ivar_type == Int32 || ivar_type == Int64 || ivar_type == Int8 || ivar_type == Int16 || ivar_type == UInt32 || ivar_type == UInt64 || ivar_type == UInt8 || ivar_type == UInt16 || ivar_type == Bool || ivar_type == Time || ivar_type < Enum %}
                     Binarizator::WireType::Varint
-                  {% elsif non_nil_u[0] == Float64 %}
+                  {% elsif ivar_type == Float64 %}
                     Binarizator::WireType::Fixed64
-                  {% elsif non_nil_u[0] == Float32 %}
+                  {% elsif ivar_type == Float32 %}
                     Binarizator::WireType::Fixed32
                   {% else %}
                     Binarizator::WireType::LengthDelimited
                   {% end %}
                 )
-                sz += Binarizator.compute_size(__v.as({{non_nil_u[0]}}))
-              end
-            {% else %}
-              sz += Binarizator.compute_tag_size({{value[:id]}},
-                {% if ivar_type == Int32 || ivar_type == Int64 || ivar_type == Int8 || ivar_type == Int16 || ivar_type == UInt32 || ivar_type == UInt64 || ivar_type == UInt8 || ivar_type == UInt16 || ivar_type == Bool || ivar_type == Time || ivar_type < Enum %}
-                  Binarizator::WireType::Varint
-                {% elsif ivar_type == Float64 %}
-                  Binarizator::WireType::Fixed64
-                {% elsif ivar_type == Float32 %}
-                  Binarizator::WireType::Fixed32
-                {% else %}
-                  Binarizator::WireType::LengthDelimited
-                {% end %}
-              )
-              sz += Binarizator.compute_size(@{{name}})
+                sz += Binarizator.compute_size(@{{name}})
+              {% end %}
             {% end %}
           {% end %}
           sz
@@ -600,33 +617,50 @@ module Binarizator
               {% else %}
                 if (__v = @{{name}}).nil?
                 else
-                  ptr += Binarizator.write_tag(ptr, {{value[:id]}},
-                    {% if non_nil_u[0] == Int32 || non_nil_u[0] == Int64 || non_nil_u[0] == Int8 || non_nil_u[0] == Int16 || non_nil_u[0] == UInt32 || non_nil_u[0] == UInt64 || non_nil_u[0] == UInt8 || non_nil_u[0] == UInt16 || non_nil_u[0] == Bool || non_nil_u[0] == Time || non_nil_u[0] < Enum %}
-                      Binarizator::WireType::Varint
-                    {% elsif non_nil_u[0] == Float64 %}
-                      Binarizator::WireType::Fixed64
-                    {% elsif non_nil_u[0] == Float32 %}
-                      Binarizator::WireType::Fixed32
-                    {% else %}
-                      Binarizator::WireType::LengthDelimited
-                    {% end %}
-                  )
-                  ptr += Binarizator.write_to_ptr(ptr, __v.as({{non_nil_u[0]}}))
+                  {% non_nil_t = non_nil_u[0] %}
+                  {% is_hash = non_nil_t.type_vars.size == 2 && non_nil_t.name.split("(")[0] == "Hash" %}
+                  {% is_array = non_nil_t.type_vars.size > 0 && non_nil_t.name.split("(")[0] == "Array" %}
+                  {% if is_hash %}
+                    ptr += Binarizator.write_hash_field(ptr, {{value[:id]}}, __v.as({{non_nil_t}}))
+                  {% elsif is_array %}
+                    ptr += Binarizator.write_collection_field(ptr, {{value[:id]}}, __v.as({{non_nil_t}}))
+                  {% else %}
+                    ptr += Binarizator.write_tag(ptr, {{value[:id]}},
+                      {% if non_nil_t == Int32 || non_nil_t == Int64 || non_nil_t == Int8 || non_nil_t == Int16 || non_nil_t == UInt32 || non_nil_t == UInt64 || non_nil_t == UInt8 || non_nil_t == UInt16 || non_nil_t == Bool || non_nil_t == Time || non_nil_t < Enum %}
+                        Binarizator::WireType::Varint
+                      {% elsif non_nil_t == Float64 %}
+                        Binarizator::WireType::Fixed64
+                      {% elsif non_nil_t == Float32 %}
+                        Binarizator::WireType::Fixed32
+                      {% else %}
+                        Binarizator::WireType::LengthDelimited
+                      {% end %}
+                    )
+                    ptr += Binarizator.write_to_ptr(ptr, __v.as({{non_nil_t}}))
+                  {% end %}
                 end
               {% end %}
             {% else %}
-              ptr += Binarizator.write_tag(ptr, {{value[:id]}},
-                {% if ivar_type == Int32 || ivar_type == Int64 || ivar_type == Int8 || ivar_type == Int16 || ivar_type == UInt32 || ivar_type == UInt64 || ivar_type == UInt8 || ivar_type == UInt16 || ivar_type == Bool || ivar_type == Time || ivar_type < Enum %}
-                  Binarizator::WireType::Varint
-                {% elsif ivar_type == Float64 %}
-                  Binarizator::WireType::Fixed64
-                {% elsif ivar_type == Float32 %}
-                  Binarizator::WireType::Fixed32
-                {% else %}
-                  Binarizator::WireType::LengthDelimited
-                {% end %}
-              )
-              ptr += Binarizator.write_to_ptr(ptr, @{{name}})
+              {% is_hash = ivar_type.type_vars.size == 2 && ivar_type.name.split("(")[0] == "Hash" %}
+              {% is_array = ivar_type.type_vars.size > 0 && ivar_type.name.split("(")[0] == "Array" %}
+              {% if is_hash %}
+                ptr += Binarizator.write_hash_field(ptr, {{value[:id]}}, @{{name}})
+              {% elsif is_array %}
+                ptr += Binarizator.write_collection_field(ptr, {{value[:id]}}, @{{name}})
+              {% else %}
+                ptr += Binarizator.write_tag(ptr, {{value[:id]}},
+                  {% if ivar_type == Int32 || ivar_type == Int64 || ivar_type == Int8 || ivar_type == Int16 || ivar_type == UInt32 || ivar_type == UInt64 || ivar_type == UInt8 || ivar_type == UInt16 || ivar_type == Bool || ivar_type == Time || ivar_type < Enum %}
+                    Binarizator::WireType::Varint
+                  {% elsif ivar_type == Float64 %}
+                    Binarizator::WireType::Fixed64
+                  {% elsif ivar_type == Float32 %}
+                    Binarizator::WireType::Fixed32
+                  {% else %}
+                    Binarizator::WireType::LengthDelimited
+                  {% end %}
+                )
+                ptr += Binarizator.write_to_ptr(ptr, @{{name}})
+              {% end %}
             {% end %}
           {% end %}
           (ptr - buf).to_i32!
@@ -737,7 +771,9 @@ module Binarizator
                 val_tmp, n_tmp = Binarizator.decode_varint(ptr); @{{name}} = {{ivar_type}}.new(val_tmp.to_u8!); ptr += n_tmp
               {% elsif ivar_type < Binarizator::Serializable %}
                 len_tmp, n_tmp = Binarizator.decode_varint(ptr); ptr += n_tmp
-                @{{name}} = {{ivar_type}}.from_bin(Bytes.new(ptr, len_tmp)); ptr += len_tmp
+                @{{name}} = {{ivar_type}}.allocate
+                @{{name}}.__bin_deserialize_from_ptr(ptr, ptr + len_tmp)
+                ptr += len_tmp
               {% elsif ivar_type.type_vars.size == 2 && ivar_type.name.split("(")[0] == "Hash" %}
                 len_tmp, n_tmp = Binarizator.decode_varint(ptr); ptr += n_tmp
                 ptr_end = ptr + len_tmp
