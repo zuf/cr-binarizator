@@ -1065,9 +1065,104 @@ describe Binarizator::Serializable do
       Binarizator.from_bytes(Binarizator.to_bytes(arr), Array(Int32)).should eq(arr)
     end
 
+    it "round-trips Array(UInt64)" do
+      arr = [1_u64, 2_u64, 3_u64, UInt64::MAX]
+      bytes = Binarizator.to_bytes(arr)
+      bytes.should eq(Bytes[0x04, 0x01, 0x02, 0x03, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01])
+      Binarizator.from_bytes(bytes, Array(UInt64)).should eq(arr)
+    end
+
     it "round-trips Hash" do
       hash = {"a" => 1, "b" => 2}
       Binarizator.from_bytes(Binarizator.to_bytes(hash), Hash(String, Int32)).should eq(hash)
+    end
+
+    describe "array cursor / streaming" do
+      it "iterates Array(UInt64) element-by-element" do
+        arr = [1_u64, 2_u64, 3_u64, UInt64::MAX]
+        bytes = Binarizator.to_bytes(arr)
+        collected = [] of UInt64
+        Binarizator::ArrayCursor(UInt64).new(bytes).each { |x| collected << x }
+        collected.should eq(arr)
+      end
+
+      it "next yields elements in order then nil" do
+        arr = [10_u64, 20_u64, 30_u64]
+        bytes = Binarizator.to_bytes(arr)
+        cur = Binarizator::ArrayCursor(UInt64).new(bytes)
+        cur.count.should eq(3)
+        cur.next.should eq(10_u64)
+        cur.next.should eq(20_u64)
+        cur.next.should eq(30_u64)
+        cur.next.should be_nil
+      end
+
+      it "iterates in batches" do
+        arr = [1_u64, 2_u64, 3_u64, 4_u64, 5_u64]
+        bytes = Binarizator.to_bytes(arr)
+        batches = [] of Array(UInt64)
+        Binarizator::ArrayCursor(UInt64).new(bytes).each_batch(3) { |b| batches << b.dup }
+        batches.should eq([[1_u64, 2_u64, 3_u64], [4_u64, 5_u64]])
+      end
+
+      it "handles empty array" do
+        bytes = Binarizator.to_bytes([] of UInt64)
+        cur = Binarizator::ArrayCursor(UInt64).new(bytes)
+        cur.count.should eq(0)
+        cur.next.should be_nil
+        seen = 0
+        cur.each { |_| seen += 1 }
+        seen.should eq(0)
+      end
+
+      it "streams Array(UInt64) from IO" do
+        arr = [1_u64, 2_u64, 3_u64, UInt64::MAX]
+        io = IO::Memory.new
+        Binarizator.write_inner(io, arr)
+        io.rewind
+        collected = [] of UInt64
+        Binarizator.each_array(io, Array(UInt64)) { |x| collected << x }
+        collected.should eq(arr)
+      end
+
+      it "streams Array(UInt64) from IO in batches" do
+        arr = [1_u64, 2_u64, 3_u64, 4_u64, 5_u64]
+        io = IO::Memory.new
+        Binarizator.write_inner(io, arr)
+        io.rewind
+        batches = [] of Array(UInt64)
+        Binarizator.each_array_batch(io, Array(UInt64), 3) { |b| batches << b.dup }
+        batches.should eq([[1_u64, 2_u64, 3_u64], [4_u64, 5_u64]])
+      end
+
+      it "each_array over Bytes equals from_bytes" do
+        arr = [1_u64, 2_u64, 3_u64, UInt64::MAX]
+        bytes = Binarizator.to_bytes(arr)
+        collected = [] of UInt64
+        Binarizator.each_array(bytes, Array(UInt64)) { |x| collected << x }
+        collected.should eq(Binarizator.from_bytes(bytes, Array(UInt64)))
+      end
+
+      it "iterates Array(Int32) and Array(String)" do
+        ints = [1, -2, 3, -4]
+        ci = [] of Int32
+        Binarizator.each_array(Binarizator.to_bytes(ints), Array(Int32)) { |x| ci << x }
+        ci.should eq(ints)
+
+        strs = ["a", "bb", "ccc"]
+        cs = [] of String
+        Binarizator.each_array(Binarizator.to_bytes(strs), Array(String)) { |x| cs << x }
+        cs.should eq(strs)
+      end
+
+      it "processes a large array without loading it fully" do
+        arr = (1_u64..100_000_u64).to_a
+        bytes = Binarizator.to_bytes(arr)
+        sum = 0_u64
+        Binarizator.each_array(bytes, Array(UInt64)) { |x| sum += x }
+        expected = 100_000_u64 * 100_001_u64 / 2_u64
+        sum.should eq(expected)
+      end
     end
   end
 end

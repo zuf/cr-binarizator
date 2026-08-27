@@ -157,6 +157,83 @@ obj = MyType.from_bin(io : IO) : self
 obj = MyType.from_bin(bytes : Bytes) : self
 ```
 
+## Скалярные значения и коллекции
+
+Отдельные значения (включая `Array` и `Hash`) можно сериализовать **без обёртки в класс** через модульный API. Это удобно, когда нужно сохранить/прочитать ровно одно значение.
+
+```crystal
+require "cr-binarizator"
+
+arr = [1_u64, 2_u64, 3_u64, UInt64::MAX]
+
+# Сериализация в Bytes
+bytes = Binarizator.to_bytes(arr)
+# => Bytes[0x04, 0x01, 0x02, 0x03, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01]
+#    count(varint) └ элементы (varint) ─────────────────────────────────┘
+
+# Десериализация (тип передаётся явно вторым аргументом)
+restored = Binarizator.from_bytes(bytes, Array(UInt64))
+restored.should eq(arr)
+```
+
+Поддерживаются те же типы, что и в полях `Serializable`: все целые, `Float32`/`Float64`, `Bool`, `String`, `Bytes`, `Time`, `Array(T)`, `Hash(K, V)`.
+
+```crystal
+Binarizator.to_bytes(-123456789_i64)          # => Bytes
+Binarizator.from_bytes(.., Int64)             # => -123456789_i64
+
+hash = {"a" => 1, "b" => 2}
+Binarizator.from_bytes(Binarizator.to_bytes(hash), Hash(String, Int32))
+```
+
+### Отличия от сериализации полей
+
+Одиночное значение кодируется **без LengthDelimited-обёртки**:
+
+- `Array(T)` → `varint(count) + N × element` (без префикса длины).
+- `Hash(K, V)` → `N × (key + value)` (без префикса длины и без счётчика).
+
+Внутри `Serializable`-объекта поле-массив/хэш, напротив, упаковывается как `tag + varint(длина) + содержимое` — форматы **не совпадают**.
+
+Поэтому, если нужно записать в один буфер несколько значений подряд, длину каждого блока придётся отслеживать самостоятельно — bare-формат длины не несёт.
+
+### Потоковая обработка массивов (итератор)
+
+Если сериализованный массив большой и его не нужно держать в памяти целиком (декодированный `Array` размером `8 × N` байт), можно обходить элементы **по одному, без аллокации массива**. Для значимых типов (`UInt64`, `Int*`, `Float*`) накладные расходы на элемент — только декодирование varint, аллокаций нет.
+
+```crystal
+require "cr-binarizator"
+
+arr = [1_u64, 2_u64, 3_u64, UInt64::MAX]
+bytes = Binarizator.to_bytes(arr)
+
+# Курсор над буфером в памяти — не аллоцирует Array
+cursor = Binarizator::ArrayCursor(UInt64).new(bytes)
+cursor.each { |x| process(x) }
+
+# Или сразу в блок (удобно для одноразового прохода)
+Binarizator.each_array(bytes, Array(UInt64)) { |x| process(x) }
+
+# Пакетная обработка: переиспользуемый буфер, меньше вызовов блока (= эффективнее по CPU)
+Binarizator.each_array_batch(bytes, Array(UInt64), batch_size: 256) do |batch|
+  # batch : Array(UInt64) — тот же буфер между вызовами, не копируйте его без надобности
+  process_batch(batch)
+end
+```
+
+Для данных, которые **не помещаются в память целиком** (файл/сокет), есть IO-вариант — он читает элементы по мере поступления и не держит сырой буфер:
+
+```crystal
+io = File.open("big_array.bin")
+Binarizator.each_array(io, Array(UInt64)) { |x| process(x) }
+Binarizator.each_array_batch(io, Array(UInt64), 256) { |batch| process_batch(batch) }
+io.close
+```
+
+`ArrayCursor(T)` поддерживает `next : T?` (ручная итерация, `nil` в конце), `count : Int64` (число элементов) и `each_batch`. Он включает `Enumerable(T)`, поэтому доступны и `sum`, `map_with_index` и т.п. — но методы вроде `to_a`/`map` сами аллоцируют полный массив и ломают memory-цель, используйте их осознанно.
+
+Элементный тип `T` должен совпадать с типом, которым массив был сериализован. Поддерживаются те же типы, что и у `read_from_ptr`/`read_inner`: все целые, `Float32`/`Float64`, `Bool`, `String`, `Bytes`, `Time`, `Array(T)`, `Hash(K, V)` (но **не** `Enum` и **не** `Serializable`).
+
 ## Wire-формат (спецификация)
 
 Формат основан на protobuf wire format с упрощениями.
