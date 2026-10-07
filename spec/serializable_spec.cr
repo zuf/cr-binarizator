@@ -75,9 +75,9 @@ private class TestAllPrimitives
 end
 
 private enum Color : UInt8
-  Red    = 0
-  Green  = 1
-  Blue   = 2
+  Red   = 0
+  Green = 1
+  Blue  = 2
 end
 
 private class TestEnumAndTime
@@ -279,6 +279,16 @@ private class TestUnionNilable
   property data : String?
 
   def initialize(@data : String? = nil)
+  end
+end
+
+private class TestNilableTime
+  include Binarizator::Serializable
+
+  @[Binarizator::Field(id: 1)]
+  property expired_at : Time?
+
+  def initialize(@expired_at : Time? = nil)
   end
 end
 
@@ -673,6 +683,35 @@ describe Binarizator::Serializable do
       obj = TestUnionNilable.new
       restored = TestUnionNilable.from_bin(obj.to_bin)
       restored.data.should be_nil
+    end
+  end
+
+  describe "nilable Time" do
+    it "serializes a value via to_bin" do
+      t = Time.utc(2025, 6, 15, 12, 30, 0)
+      obj = TestNilableTime.new(t)
+      restored = TestNilableTime.from_bin(obj.to_bin)
+      restored.expired_at.should_not be_nil
+      restored.expired_at.as(Time).to_unix_ns.should eq(t.to_unix_ns)
+    end
+
+    it "serializes nil via to_bin" do
+      obj = TestNilableTime.new
+      restored = TestNilableTime.from_bin(obj.to_bin)
+      restored.expired_at.should be_nil
+    end
+
+    it "to_bytes matches to_bin" do
+      obj = TestNilableTime.new(Time.unix(1_000_000))
+      obj.to_bytes.should eq(obj.to_bin)
+    end
+
+    it "round-trips via to_bytes/from_bytes" do
+      t = Time.utc(2025, 6, 15, 12, 30, 0)
+      obj = TestNilableTime.new(t)
+      restored = TestNilableTime.from_bytes(obj.to_bytes)
+      restored.expired_at.should_not be_nil
+      restored.expired_at.as(Time).to_unix_ns.should eq(t.to_unix_ns)
     end
   end
 

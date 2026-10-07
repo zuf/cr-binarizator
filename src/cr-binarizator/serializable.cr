@@ -325,7 +325,7 @@ module Binarizator
                   {% elsif non_nil[0] == Bytes || non_nil[0] == Slice(UInt8) %}
                     Binarizator.encode_varint(io, __v.size.to_u64!)
                     io.write(__v)
-                  {% elsif non_nil[0] < Time %}
+                  {% elsif non_nil[0] == Time || non_nil[0] < Time %}
                     Binarizator.encode_signed_varint(io, __v.to_unix_ns.to_i64!)
                   {% elsif non_nil[0] < Enum %}
                     Binarizator.encode_varint(io, __v.value.to_u64!)

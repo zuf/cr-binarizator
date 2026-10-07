@@ -82,7 +82,6 @@ module Binarizator
   #   end
   # end
 
-
   VAR_SIZE_TABLE = {
     0x788888889999999a_u64, # lz  0..15
     0x5556666666777777_u64, # lz 16..31
@@ -103,7 +102,6 @@ module Binarizator
     size = ((word >> ((lz & 15) << 2)) & 0xf).to_i32!
     size
   end
-
 
   @[AlwaysInline]
   def self.signed_varint_size(value : Int64) : Int32
