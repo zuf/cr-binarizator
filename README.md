@@ -1,5 +1,8 @@
 # cr-binarizator
 
+> [!NOTE]  
+> Lots of this code written by AI
+
 Компактная бинарная сериализация для Crystal без внешних зависимостей.
 
 Формат — tagged varint-based (как protobuf wire format), оптимизированный для внутриприкладного использования: скорость, компактность, минимум аллокаций.

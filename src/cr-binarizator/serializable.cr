@@ -106,7 +106,14 @@ module Binarizator
                         __inner.read_fully(__slice2)
                         @{{name}} = {{t}}.from_bin(__slice2)
                       end
-                    {% else %}{% raise "Binarizator: unsupported union type #{t}" %}
+                    {% else %}
+                      {% raise "Binarizator: unsupported union type\n" +
+                               "  while:              deserialization (from_bin)\n" +
+                               "  in type:            #{@type.name}\n" +
+                               "  field:              #{name} (id: #{value[:id]})\n" +
+                               "  declared as:        #{ivar_type}\n" +
+                               "  unsupported member: #{t}\n" +
+                               "  supported union member types: Int8..UInt64, Float32/Float64, Bool, String, Bytes, Time, Enum, Binarizator::Serializable" %}
                     {% end %}
                   {% end %}
                   else
@@ -146,8 +153,15 @@ module Binarizator
                       io.read_fully(__slice2)
                       @{{name}} = {{t}}.from_bin(__slice2)
                     end
-{% else %}{% raise "Binarizator: unsupported union type #{t}" %}
-            {% end %}
+                  {% else %}
+                    {% raise "Binarizator: unsupported union type\n" +
+                             "  while:              deserialization (from_bin)\n" +
+                             "  in type:            #{@type.name}\n" +
+                             "  field:              #{name} (id: #{value[:id]})\n" +
+                             "  declared as:        #{ivar_type}\n" +
+                             "  unsupported member: #{t}\n" +
+                             "  supported union member types: Int8..UInt64, Float32/Float64, Bool, String, Bytes, Time, Enum, Binarizator::Serializable" %}
+                  {% end %}
                 {% end %}
               {% elsif ivar_type.type_vars.size == 2 && ivar_type.name.split("(")[0] == "Hash" %}
                 {% k = ivar_type.type_vars[0] %}
@@ -323,7 +337,13 @@ module Binarizator
                       io.write(__buf.to_slice)
                     end
                   {% else %}
-                    {% raise "Binarizator: unsupported union type" %}
+                    {% raise "Binarizator: unsupported union type\n" +
+                             "  while:              serialization (to_bin)\n" +
+                             "  in type:            #{@type.name}\n" +
+                             "  field:              #{name} (id: #{value[:id]})\n" +
+                             "  declared as:        #{ivar_type}\n" +
+                             "  unsupported member: #{non_nil[0]}\n" +
+                             "  supported union member types: Int8..UInt64, Float32/Float64, Bool, String, Bytes, Time, Enum, Binarizator::Serializable" %}
                   {% end %}
                 end
               {% elsif non_nil.size > 1 %}
@@ -363,7 +383,13 @@ module Binarizator
                       __buf.write(__buf2.to_slice)
                     end
                   {% else %}
-                    {% raise "Binarizator: unsupported union member" %}
+                    {% raise "Binarizator: unsupported union type\n" +
+                             "  while:              serialization (to_bin)\n" +
+                             "  in type:            #{@type.name}\n" +
+                             "  field:              #{name} (id: #{value[:id]})\n" +
+                             "  declared as:        #{ivar_type}\n" +
+                             "  unsupported member: #{t}\n" +
+                             "  supported union member types: Int8..UInt64, Float32/Float64, Bool, String, Bytes, Time, Enum, Binarizator::Serializable" %}
                   {% end %}
                 end
                 {% end %}
