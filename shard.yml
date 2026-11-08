@@ -1,8 +1,11 @@
 name: cr-binarizator
-version: 0.1.0
+version: 0.2.0
 
 authors:
   - Egor Vakhromtsev <e.vakhromtsev@gmail.com>
+
+description: |
+    Compact binary serialization for Crystal
 
 crystal: '>= 1.21.0'
 
